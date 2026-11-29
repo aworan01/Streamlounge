@@ -2,6 +2,14 @@ name: Build tvOS IPA (Xcode 26.2 + KSPlayer)
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main, master]
+    paths:
+      - '*.swift'
+      - 'project.yml'
+      - 'Podfile'
+      - 'Assets.xcassets/**'
+      - '.github/workflows/build-tvos.yml'
   push:
     branches: [main, master, 'work/**']
     paths:
