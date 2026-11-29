@@ -12,7 +12,8 @@
 
 - Removes the Watched website connector, sidebar entry, source file and XcodeGen target reference. No Watched website, login, Cloudflare or private API integration remains.
 - Preserves the existing M3U/Xtream catalogue, playback engines, EPG, settings and stored playlist data.
-- Stremio-compatible add-on support is the next integration track; this version does not claim that add-on browsing is complete.
+- Adds an initial native Stremio add-on browser: manifest discovery, add-on persistence, catalogue browsing, metadata/episode discovery and direct stream selection through Stream Lounge's native playback engines.
+- The implementation is a first protocol slice, not a claim of complete Stremio protocol parity: subtitle resources, non-HTTP/torrent streams, add-on-specific JavaScript runtimes and provider-specific DRM are not implemented.
 
 ## v0.3.5 — SwiftUI Settings selection compiler hotfix
 
