@@ -301,7 +301,7 @@ struct Home:View {
                             .frame(maxWidth:.infinity,alignment:.leading)
                             .foregroundStyle(.white)
                     }.buttonStyle(CompactFocusStyle())
-                    Text("v0.3.6").font(.system(size:19)).foregroundStyle(.secondary)
+                    Text("v0.3.7").font(.system(size:19)).foregroundStyle(.secondary)
                 }.padding(18).frame(width:300).frame(maxHeight:.infinity,alignment:.topLeading).focusSection().background(Color.white.opacity(0.045))
             }
             VStack(alignment:.leading,spacing:14) {
