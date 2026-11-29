@@ -350,8 +350,12 @@ struct StremioAddonView: View {
                                 }
                             }
                         }
-                    } else if !entries.isEmpty {
+                    } else if selectedCatalog != nil {
                         Text("Catalogue").font(.headline)
+                        if entries.isEmpty {
+                            Text("This catalogue returned no items. Try another catalogue or one of its available filters.")
+                                .foregroundStyle(.secondary)
+                        } else {
                         ScrollView {
                             LazyVStack(alignment:.leading,spacing:8) {
                                 ForEach(entries) { entry in
@@ -370,6 +374,7 @@ struct StremioAddonView: View {
                                     }.buttonStyle(.plain)
                                 }
                             }
+                        }
                         }
                     } else {
                         Spacer()
