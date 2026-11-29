@@ -234,7 +234,7 @@ struct ManualFocusStyle: ButtonStyle {
     @StateObject private var library=Library()
     var body: some Scene { WindowGroup { Home(library:library).preferredColorScheme(.dark).buttonStyle(CompactFocusStyle()) } }
 }
-enum Page:String,CaseIterable,Hashable {case home="Dashboard",live="Live TV",guide="TV Guide",movies="Movies",series="Series",favorites="Favorites",history="Recently viewed",sources="Playlists",settings="Settings"}
+enum Page:String,CaseIterable,Hashable {case home="Dashboard",live="Live TV",guide="TV Guide",movies="Movies",series="Series",favorites="Favorites",history="Recently viewed",sources="Playlists",stremio="Stremio",settings="Settings"}
 enum HomeFocus: Hashable { case nav(Page), content, channel(String), settingsSection(String), settingsOption }
 struct Home:View {
     @State private var didApplyStartupPage=false
@@ -268,7 +268,7 @@ struct Home:View {
         case .favorites:return all.filter{library.favorites.contains($0.id)}
         case .home,.history:let lookup=Dictionary(all.map{($0.id,$0)},uniquingKeysWith:{a,_ in a}); return library.history.compactMap{lookup[$0]}
         case .guide:return all.filter{$0.kind == .live}
-        case .sources,.settings:return []
+        case .sources,.settings,.stremio:return []
         }
     }
     private var scoped:[Media] {base.filter{sourceFilter == "All sources" || $0.sourceID.uuidString == sourceFilter}}
@@ -309,6 +309,7 @@ struct Home:View {
                 if !library.message.isEmpty && !expanded {Text(library.message).font(.caption).foregroundStyle(.yellow)}
                 if page == .settings {SettingsView(library:library,entryFocus:$homeFocus)}
                 else if page == .sources {sourceView}
+                else if page == .stremio {StremioAddonView(onPlay:{item in play=item})}
                 else if page == .live {liveView}
                 else if page == .guide {guideBrowser}
                 else if page == .home {dashboard}
@@ -367,7 +368,7 @@ struct Home:View {
         openPage(p,enter:true)
     }
     private var backgroundColor:Color { appearance == "Black OLED" ? .black : Color(red:0.055,green:0.075,blue:0.12) }
-    private func pageIcon(_ p:Page)->String { switch p {case .home:return "house";case .live:return "tv";case .guide:return "calendar";case .movies:return "film";case .series:return "play.rectangle.on.rectangle";case .favorites:return "star";case .history:return "clock";case .sources:return "list.bullet";case .settings:return "gearshape"} }
+    private func pageIcon(_ p:Page)->String { switch p {case .home:return "house";case .live:return "tv";case .guide:return "calendar";case .movies:return "film";case .series:return "play.rectangle.on.rectangle";case .favorites:return "star";case .history:return "clock";case .sources:return "list.bullet";case .stremio:return "puzzlepiece.extension";case .settings:return "gearshape"} }
     private func selectChannel(_ item:Media) {
         selected=item;library.watched(item)
         if UserDefaults.standard.object(forKey:"rememberLastChannel") as? Bool ?? true {
