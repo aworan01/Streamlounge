@@ -136,11 +136,17 @@ import TVVLCKit
                 status = "Requesting authorized ClearKey for KSPlayer…"
                 clearKeyTask = Task { [weak self] in
                     do {
+                        if url.pathExtension.lowercased() == "mpd" {
+                            self?.status = "Checking DASH manifest access…"
+                            try await ClearKeyLicenseService.probeMPD(url,userAgent:current.userAgent,referer:current.referer)
+                        }
                         let keyHex = try await ClearKeyLicenseService.resolve(profile)
                         guard !Task.isCancelled, let self,
                               self.active?.id == current.id, self.engine == "KSPlayer" else {return}
                         self.ksPlayer.open(url,clearKeyHex:keyHex,userAgent:current.userAgent,referer:current.referer)
-                        self.status="KSPlayer FFmpeg ClearKey playback requested (CENC/AES-CTR)."
+                        self.status = url.pathExtension.lowercased() == "mpd"
+                            ? "DASH manifest reachable. KSPlayer FFmpeg ClearKey playback requested (CENC/AES-CTR)."
+                            : "KSPlayer FFmpeg ClearKey playback requested (CENC/AES-CTR)."
                     } catch {
                         guard !Task.isCancelled, let self,
                               self.active?.id == current.id else {return}
