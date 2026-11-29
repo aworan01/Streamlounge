@@ -3,7 +3,7 @@ name: Build tvOS IPA (Xcode 26.2 + KSPlayer)
 on:
   workflow_dispatch:
   push:
-    branches: [main, master]
+    branches: [main, master, 'work/**']
     paths:
       - '*.swift'
       - 'project.yml'
