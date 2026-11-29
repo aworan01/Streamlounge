@@ -89,7 +89,7 @@ enum StremioAddonClient {
     }
 
     static func catalog(_ addon: StremioAddon, _ catalog: StremioCatalog) async throws -> [StremioMeta] {
-        let url = endpoint(addon, ["catalog", catalog.type, catalog.id, " .json".trimmingCharacters(in:.whitespaces)])
+        let url = endpoint(addon, ["catalog", catalog.type, catalog.id + ".json"])
         let json = try await object(url)
         let rows = json["metas"] as? [[String:Any]] ?? []
         return rows.compactMap { meta in
