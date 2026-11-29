@@ -1,12 +1,18 @@
-# Stream Lounge TV v0.3.6 — native feed / ClearKey diagnostics
+# Stream Lounge TV v0.3.7 — native IPTV / Stremio integration groundwork
 
-**Watched connection:** A dedicated Watched screen references `https://watched.cx/home` but does not embed or scrape the website. A provider-authorized native M3U feed URL can be added through the screen; content is played with the existing tvOS engines. The site's private authentication, catalog, and Cloudflare challenge cannot be reproduced or bypassed without a supported provider API and authorization. Entering the website homepage as a playlist will be rejected.
+**Watched integration removed:** The Watched website connector and related UI have been removed. Stream Lounge TV does not access Watched, handle its login, or attempt to work around Cloudflare. Existing M3U/Xtream playlist support is unchanged.
 
 **ClearKey:** ClearKey playback remains unverified on a real encrypted stream. The previously uploaded sample has a **17-byte** content key (AES-128 requires 16 bytes); the M3U importer now reports key and KID byte lengths, and playback explicitly reports when no valid key was imported. The app does not auto-correct keys or extract them. Currently only single-key CENC on supported DASH/MP4 through KSPlayer FFmpeg is within scope. ClearKey-labelled HLS is reported as unsupported instead of silently failing. W3C license server connectivity and encrypted playback require a real authorized fixture. The error remains visible in the player.
 
 **Build:** Keep Xcode 26.2 and KSPlayer 5.6.2; use the established GitHub Actions `build-tvos.yml`. Preserve bundle ID and source/playlist data when installing.
 
 ---
+
+## v0.3.7 — Watched removal and integration baseline
+
+- Removes the Watched website connector, sidebar entry, source file and XcodeGen target reference. No Watched website, login, Cloudflare or private API integration remains.
+- Preserves the existing M3U/Xtream catalogue, playback engines, EPG, settings and stored playlist data.
+- Stremio-compatible add-on support is the next integration track; this version does not claim that add-on browsing is complete.
 
 ## v0.3.5 — SwiftUI Settings selection compiler hotfix
 
