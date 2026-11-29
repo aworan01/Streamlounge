@@ -264,7 +264,7 @@ struct StremioAddonView: View {
                                 ForEach(entries) { entry in
                                     Button { Task { await open(entry) } } label: {
                                         HStack(spacing:14) {
-                                            AsyncImage(url:entry.poster.flatMap(URL.init(string:))) { image in image.resizable().scaledToFill() } placeholder: {
+                                            AsyncImage(url:entry.poster.flatMap { URL(string:$0) }) { image in image.resizable().scaledToFill() } placeholder: {
                                                 RoundedRectangle(cornerRadius:6).fill(Color.white.opacity(0.08)).overlay(Image(systemName:"film").foregroundStyle(.secondary))
                                             }.frame(width:64,height:90).clipShape(RoundedRectangle(cornerRadius:6))
                                             VStack(alignment:.leading,spacing:4) {
