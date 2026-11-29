@@ -22,6 +22,7 @@ struct ClearKeyProfile: Codable, Identifiable {
 enum ClearKeyFailure: LocalizedError {
     case invalidStreamURL, invalidKeyID, invalidKey, invalidLicenseURL
     case noProfile, invalidServerResponse, noMatchingKey, httpError(Int), storageFailure(Int32)
+    case manifestHTTPError(Int), manifestNotDASH, manifestEmpty
     var errorDescription: String? {
         switch self {
         case .invalidStreamURL: return "Enter a valid HTTP or HTTPS stream URL."
@@ -33,6 +34,9 @@ enum ClearKeyFailure: LocalizedError {
         case .noMatchingKey: return "The license server did not return a key matching the specified KID."
         case let .httpError(code): return "The license server returned HTTP \(code)."
         case let .storageFailure(code): return "Secure storage failed (\(code)). Check the Apple TV signing configuration."
+        case let .manifestHTTPError(code): return "The DASH manifest request failed with HTTP \(code). Check the stream URL and provider-required access headers."
+        case .manifestNotDASH: return "The stream URL responded, but its content is not a readable DASH MPD manifest. It may be a login page, proxy challenge, or incorrect URL."
+        case .manifestEmpty: return "The DASH manifest request returned an empty response."
         }
     }
 }
@@ -150,6 +154,24 @@ enum ClearKeyCodec {
 }
 
 enum ClearKeyLicenseService {
+    // Check the MPD before invoking FFmpeg. An avformat_open_input failure is
+    // an input/transport problem until the manifest is known to be reachable;
+    // it is not evidence that the supplied AES key is incorrect.
+    static func probeMPD(_ url: URL, userAgent: String? = nil, referer: String? = nil) async throws {
+        var request = URLRequest(url:url)
+        request.timeoutInterval = 20
+        request.setValue("bytes=0-4095", forHTTPHeaderField:"Range")
+        request.setValue("application/dash+xml, application/xml, text/xml, */*", forHTTPHeaderField:"Accept")
+        if let userAgent, !userAgent.isEmpty { request.setValue(userAgent, forHTTPHeaderField:"User-Agent") }
+        if let referer, !referer.isEmpty { request.setValue(referer, forHTTPHeaderField:"Referer") }
+        let (data,response) = try await URLSession.shared.data(for:request)
+        guard let http = response as? HTTPURLResponse else { throw ClearKeyFailure.invalidServerResponse }
+        guard (200..<300).contains(http.statusCode) else { throw ClearKeyFailure.manifestHTTPError(http.statusCode) }
+        guard !data.isEmpty else { throw ClearKeyFailure.manifestEmpty }
+        let sample = String(decoding:data.prefix(4096),as:UTF8.self).lowercased()
+        guard sample.contains("<mpd") else { throw ClearKeyFailure.manifestNotDASH }
+    }
+
     // We never send decryption keys to a server: only the 16-byte requested KID.
     // Response keys are used in memory and are not written to logs or plain UserDefaults.
     static func resolve(_ profile: ClearKeyProfile) async throws -> String {
