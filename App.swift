@@ -234,7 +234,7 @@ struct ManualFocusStyle: ButtonStyle {
     @StateObject private var library=Library()
     var body: some Scene { WindowGroup { Home(library:library).preferredColorScheme(.dark).buttonStyle(CompactFocusStyle()) } }
 }
-enum Page:String,CaseIterable,Hashable {case home="Dashboard",live="Live TV",guide="TV Guide",movies="Movies",series="Series",favorites="Favorites",history="Recently viewed",sources="Playlists",settings="Settings"}
+enum Page:String,CaseIterable,Hashable {case home="Dashboard",live="Live TV",guide="TV Guide",movies="Movies",series="Series",favorites="Favorites",history="Recently viewed",sources="Playlists",stremio="Stremio",settings="Settings"}
 enum HomeFocus: Hashable { case nav(Page), content, channel(String), settingsSection(String), settingsOption }
 struct Home:View {
     @State private var didApplyStartupPage=false
@@ -256,7 +256,6 @@ struct Home:View {
     @State private var details:Media?
     @State private var editor:Source?
     @State private var add=false
-    @State private var showWatchedNative=false
     @State private var guideItem:Media?
     @State private var removeSource:Source?
     @State private var showExitConfirmation=false
@@ -269,7 +268,7 @@ struct Home:View {
         case .favorites:return all.filter{library.favorites.contains($0.id)}
         case .home,.history:let lookup=Dictionary(all.map{($0.id,$0)},uniquingKeysWith:{a,_ in a}); return library.history.compactMap{lookup[$0]}
         case .guide:return all.filter{$0.kind == .live}
-        case .sources,.settings:return []
+        case .sources,.settings,.stremio:return []
         }
     }
     private var scoped:[Media] {base.filter{sourceFilter == "All sources" || $0.sourceID.uuidString == sourceFilter}}
@@ -296,18 +295,13 @@ struct Home:View {
                         if direction == .right { moveSidebarRight() }
                     }
                     Spacer(minLength:0)
-                    Button { showWatchedNative=true } label: {
-                        Label("Watched",systemImage:"play.rectangle.on.rectangle")
-                            .font(.system(size:labelSize,weight:.medium))
-                            .frame(maxWidth:.infinity,alignment:.leading)
-                    }.buttonStyle(CompactFocusStyle())
                     Button { showExitConfirmation=true } label: {
                         Label("Exit",systemImage:"rectangle.portrait.and.arrow.right")
                             .font(.system(size:labelSize,weight:.medium))
                             .frame(maxWidth:.infinity,alignment:.leading)
                             .foregroundStyle(.white)
                     }.buttonStyle(CompactFocusStyle())
-                    Text("v0.3.6").font(.system(size:19)).foregroundStyle(.secondary)
+                    Text("v0.3.7").font(.system(size:19)).foregroundStyle(.secondary)
                 }.padding(18).frame(width:300).frame(maxHeight:.infinity,alignment:.topLeading).focusSection().background(Color.white.opacity(0.045))
             }
             VStack(alignment:.leading,spacing:14) {
@@ -315,6 +309,7 @@ struct Home:View {
                 if !library.message.isEmpty && !expanded {Text(library.message).font(.caption).foregroundStyle(.yellow)}
                 if page == .settings {SettingsView(library:library,entryFocus:$homeFocus)}
                 else if page == .sources {sourceView}
+                else if page == .stremio {StremioAddonView(onPlay:{item in play=item})}
                 else if page == .live {liveView}
                 else if page == .guide {guideBrowser}
                 else if page == .home {dashboard}
@@ -348,7 +343,6 @@ struct Home:View {
         }
         .sheet(item:$editor){s in SourceEditor(library:library,source:s)}
         .sheet(isPresented:$add){SourceEditor(library:library,source:Source(name:"",address:"",type:"M3U URL"))}
-        .sheet(isPresented:$showWatchedNative){WatchedNativeConnectView(library:library,openPlaylists:{openPage(.sources,enter:true)})}
         .alert("Remove source?",isPresented:Binding(get:{removeSource != nil},set:{if !$0 {removeSource=nil}})){Button("Remove",role:.destructive){if let s=removeSource{library.remove(s)};removeSource=nil};Button("Cancel",role:.cancel){removeSource=nil}}
         .alert("Exit Stream Lounge TV?",isPresented:$showExitConfirmation) {
             Button("Stop and return to Dashboard",role:.destructive) {
@@ -374,7 +368,7 @@ struct Home:View {
         openPage(p,enter:true)
     }
     private var backgroundColor:Color { appearance == "Black OLED" ? .black : Color(red:0.055,green:0.075,blue:0.12) }
-    private func pageIcon(_ p:Page)->String { switch p {case .home:return "house";case .live:return "tv";case .guide:return "calendar";case .movies:return "film";case .series:return "play.rectangle.on.rectangle";case .favorites:return "star";case .history:return "clock";case .sources:return "list.bullet";case .settings:return "gearshape"} }
+    private func pageIcon(_ p:Page)->String { switch p {case .home:return "house";case .live:return "tv";case .guide:return "calendar";case .movies:return "film";case .series:return "play.rectangle.on.rectangle";case .favorites:return "star";case .history:return "clock";case .sources:return "list.bullet";case .stremio:return "puzzlepiece.extension";case .settings:return "gearshape"} }
     private func selectChannel(_ item:Media) {
         selected=item;library.watched(item)
         if UserDefaults.standard.object(forKey:"rememberLastChannel") as? Bool ?? true {

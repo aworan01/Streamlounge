@@ -105,7 +105,11 @@ import TVVLCKit
             return
         }
         let encrypted = ClearKeyVault.shared.enabled(for:item.url) != nil
-        let preference=force ?? (encrypted ? "KSPlayer" : (options.string(forKey:"engine") ?? "Auto"))
+        // AVPlayer's simple URL initializer cannot attach the per-request
+        // User-Agent/Referer headers returned by Stremio add-ons. Route those
+        // streams through KSPlayer, which receives the headers explicitly.
+        let needsRequestHeaders = !(item.userAgent ?? "").isEmpty || !(item.referer ?? "").isEmpty
+        let preference=force ?? ((encrypted || needsRequestHeaders) ? "KSPlayer" : (options.string(forKey:"engine") ?? "Auto"))
         let recovered=PlaybackCrashGuard.recovered(item) && !encrypted
         automatic = preference == "Auto" && !recovered
         // Prefer the system's hardware decoding for HLS UHD/HDR. VLC remains
@@ -136,11 +140,17 @@ import TVVLCKit
                 status = "Requesting authorized ClearKey for KSPlayer…"
                 clearKeyTask = Task { [weak self] in
                     do {
+                        if url.pathExtension.lowercased() == "mpd" {
+                            self?.status = "Checking DASH manifest access…"
+                            try await ClearKeyLicenseService.probeMPD(url,userAgent:current.userAgent,referer:current.referer)
+                        }
                         let keyHex = try await ClearKeyLicenseService.resolve(profile)
                         guard !Task.isCancelled, let self,
                               self.active?.id == current.id, self.engine == "KSPlayer" else {return}
                         self.ksPlayer.open(url,clearKeyHex:keyHex,userAgent:current.userAgent,referer:current.referer)
-                        self.status="KSPlayer FFmpeg ClearKey playback requested (CENC/AES-CTR)."
+                        self.status = url.pathExtension.lowercased() == "mpd"
+                            ? "DASH manifest reachable. KSPlayer FFmpeg ClearKey playback requested (CENC/AES-CTR)."
+                            : "KSPlayer FFmpeg ClearKey playback requested (CENC/AES-CTR)."
                     } catch {
                         guard !Task.isCancelled, let self,
                               self.active?.id == current.id else {return}
