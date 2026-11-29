@@ -176,7 +176,10 @@ struct StremioAddonView: View {
             }
             HStack(spacing:12) {
                 TextField("Add-on manifest URL (…/manifest.json)",text:$manifestURL)
-                    .textFieldStyle(.roundedBorder).frame(maxWidth:700)
+                    .padding(10)
+                    .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius:10))
+                    .overlay(RoundedRectangle(cornerRadius:10).stroke(Color.white.opacity(0.18), lineWidth:1))
+                    .frame(maxWidth:700)
                 Button("Add Add-on") { Task { await addAddon() } }.disabled(busy || manifestURL.isEmpty)
             }
             HStack(alignment:.top,spacing:22) {
