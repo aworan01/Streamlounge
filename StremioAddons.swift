@@ -11,10 +11,16 @@ struct StremioAddon: Codable, Identifiable, Hashable {
     var baseURL: String
     var catalogs: [StremioCatalog]
 }
+struct StremioCatalogExtra: Codable, Hashable {
+    var name: String
+    var isRequired: Bool
+    var options: [String]
+}
 struct StremioCatalog: Codable, Identifiable, Hashable {
     var id: String
     var type: String
     var name: String
+    var extra: [StremioCatalogExtra]? = nil
 }
 struct StremioMeta: Identifiable, Hashable {
     var id: String
@@ -41,13 +47,17 @@ struct StremioStream: Identifiable, Hashable {
 
 enum StremioAddonError: LocalizedError {
     case invalidManifestURL, invalidManifest, unsupportedResource, noCatalogs, noStreams
+    case noDirectStreams(Int, [String])
     var errorDescription: String? {
         switch self {
         case .invalidManifestURL: return "Enter a valid HTTP or HTTPS Stremio add-on manifest URL."
         case .invalidManifest: return "The server did not return a valid Stremio add-on manifest."
         case .unsupportedResource: return "This add-on does not expose the required Stremio catalogue or stream resources."
         case .noCatalogs: return "The add-on manifest contains no browseable catalogues."
-        case .noStreams: return "No direct native-playback streams were returned for this title."
+        case .noStreams: return "The add-on returned no streams for this title."
+        case let .noDirectStreams(count, kinds):
+            let detail = kinds.isEmpty ? "torrent, external-player or unsupported stream entries" : kinds.joined(separator: ", ")
+            return "The add-on returned \(count) stream entr\(count == 1 ? "y" : "ies"), but none contained a direct HTTP(S) media URL. Returned entries appear to be \(detail). Stream Lounge can play direct HTTP(S) URLs; torrent and external-player entries are not supported."
         }
     }
 }
@@ -71,25 +81,50 @@ enum StremioAddonClient {
             if let value = item as? [String:Any] { return value["name"] as? String }
             return nil
         }
-        guard resourceNames.contains("catalog"), resourceNames.contains("stream") else {
+        // Catalogue browsing and stream resolution are independent resources.
+        // Do not hide otherwise valid movie/series catalogues just because an
+        // add-on is catalogue-only or does not advertise stream on its manifest.
+        guard resourceNames.contains("catalog") else {
             throw StremioAddonError.unsupportedResource
         }
         let catalogObjects = json["catalogs"] as? [[String:Any]] ?? []
         let catalogs = catalogObjects.compactMap { item -> StremioCatalog? in
             guard let catalogID = item["id"] as? String,
                   let type = item["type"] as? String else { return nil }
+            let extras = (item["extra"] as? [[String:Any]] ?? []).compactMap { extra -> StremioCatalogExtra? in
+                guard let name = extra["name"] as? String, !name.isEmpty else { return nil }
+                return StremioCatalogExtra(name:name,
+                    isRequired:extra["isRequired"] as? Bool ?? false,
+                    options:extra["options"] as? [String] ?? [])
+            }
             return StremioCatalog(id: catalogID, type: type,
-                                  name: item["name"] as? String ?? catalogID)
+                                  name: item["name"] as? String ?? catalogID,
+                                  extra: extras.isEmpty ? nil : extras)
         }
         guard !catalogs.isEmpty else { throw StremioAddonError.noCatalogs }
-        let base = url.deletingLastPathComponent()
+        var baseComponents = URLComponents(url:url.deletingLastPathComponent(), resolvingAgainstBaseURL:false)
+        // Some add-ons put API tokens/signatures in the manifest query. Keep
+        // those query items on every protocol request rather than silently
+        // dropping authentication when deriving the add-on base URL.
+        baseComponents?.queryItems = URLComponents(url:url, resolvingAgainstBaseURL:false)?.queryItems
+        guard let base = baseComponents?.url else { throw StremioAddonError.invalidManifestURL }
         return StremioAddon(id:id, name:name, version:version,
                             manifestURL:url.absoluteString, baseURL:base.absoluteString,
                             catalogs:catalogs)
     }
 
-    static func catalog(_ addon: StremioAddon, _ catalog: StremioCatalog) async throws -> [StremioMeta] {
-        let url = endpoint(addon, ["catalog", catalog.type, catalog.id + ".json"])
+    static func catalog(_ addon: StremioAddon, _ catalog: StremioCatalog,
+                        extraValues: [String:String] = [:]) async throws -> [StremioMeta] {
+        var path = ["catalog", catalog.type, catalog.id]
+        for extra in catalog.extra ?? [] {
+            if let value = extraValues[extra.name], !value.isEmpty {
+                path.append("\(extra.name)=\(value)")
+            } else if extra.isRequired {
+                throw StremioAddonError.invalidManifest
+            }
+        }
+        if let last = path.popLast() { path.append(last + ".json") }
+        let url = endpoint(addon, path)
         let json = try await object(url)
         let rows = json["metas"] as? [[String:Any]] ?? []
         return rows.compactMap { meta in
@@ -121,23 +156,45 @@ enum StremioAddonClient {
         let json = try await object(url)
         let rows = json["streams"] as? [[String:Any]] ?? []
         let result = rows.enumerated().compactMap { index, row -> StremioStream? in
-            guard let rawURL = row["url"] as? String, httpURL(rawURL) != nil else { return nil }
+            guard let raw = row["url"] as? String else { return nil }
+            let rawURL = raw.trimmingCharacters(in:.whitespacesAndNewlines)
+            guard httpURL(rawURL) != nil else { return nil }
             let hints = row["behaviorHints"] as? [String:Any]
             let proxy = hints?["proxyHeaders"] as? [String:Any]
-            let headers = proxy?["request"] as? [String:String]
+            let rawHeaders = proxy?["request"] as? [String:Any] ?? [:]
+            var headers:[String:String] = [:]
+            for (key,value) in rawHeaders {
+                if let text = value as? String { headers[key.lowercased()] = text }
+            }
             let title = row["title"] as? String ?? row["name"] as? String ?? "Stream \(index + 1)"
             return StremioStream(id:"\(index)-\(rawURL)", name:row["name"] as? String ?? "Source \(index + 1)",
                                  title:title, url:rawURL, description:row["description"] as? String,
-                                 userAgent:headers?["User-Agent"], referer:headers?["Referer"])
+                                 userAgent:headers["user-agent"], referer:headers["referer"])
         }
-        guard !result.isEmpty else { throw StremioAddonError.noStreams }
+        guard !result.isEmpty else {
+            if rows.isEmpty { throw StremioAddonError.noStreams }
+            let kinds = Set(rows.compactMap { row -> String? in
+                if row["infoHash"] != nil { return "torrent/infoHash" }
+                if row["externalUrl"] != nil { return "externalUrl" }
+                if row["ytId"] != nil { return "YouTube/deep-link" }
+                return nil
+            }).sorted()
+            throw StremioAddonError.noDirectStreams(rows.count, kinds)
+        }
         return result
     }
 
     private static func endpoint(_ addon: StremioAddon, _ components: [String]) -> URL {
-        var url = URL(string:addon.baseURL)!
-        for component in components { url.appendPathComponent(component) }
-        return url
+        // Encode each protocol path component independently. In particular,
+        // Stremio IDs often contain ':' and other characters; treating them as
+        // a raw path string can change the requested resource.
+        var parts = URLComponents(string:addon.baseURL)!
+        let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn:"/?#%"))
+        let encoded = components.map { $0.addingPercentEncoding(withAllowedCharacters:allowed) ?? $0 }
+        var path = parts.percentEncodedPath
+        if path.hasSuffix("/") { path.removeLast() }
+        parts.percentEncodedPath = path + "/" + encoded.joined(separator:"/")
+        return parts.url!
     }
     private static func object(_ url: URL) async throws -> [String:Any] {
         var request = URLRequest(url:url)
@@ -163,6 +220,7 @@ struct StremioAddonView: View {
     @State private var selectedMeta:StremioMeta?
     @State private var episodes:[StremioVideo] = []
     @State private var streams:[StremioStream] = []
+    @State private var selectedExtras:[String:String] = [:]
     @State private var busy = false
     @State private var status = "Add a Stremio-compatible add-on using its manifest URL."
     private var selectedAddon:StremioAddon? { addons.first(where:{$0.id == selectedAddonID}) }
@@ -189,7 +247,7 @@ struct StremioAddonView: View {
                         VStack(alignment:.leading,spacing:8) {
                             ForEach(addons) { addon in
                                 Button {
-                                    selectedAddonID=addon.id; selectedCatalog=nil; entries=[]; selectedMeta=nil; streams=[]
+                                    selectedAddonID=addon.id; selectedCatalog=nil; entries=[]; selectedMeta=nil; streams=[]; selectedExtras=[:]
                                     status="Choose a catalogue from \(addon.name)."
                                 } label: {
                                     VStack(alignment:.leading,spacing:3) {
@@ -211,8 +269,40 @@ struct StremioAddonView: View {
                         ScrollView(.horizontal) {
                             HStack {
                                 ForEach(addon.catalogs) { catalog in
-                                    Button(catalog.name) { Task { await browse(addon,catalog) } }
-                                        .buttonStyle(.bordered).tint(selectedCatalog?.id == catalog.id ? .cyan : .gray)
+                                    Button {
+                                        selectedExtras=[:]
+                                        for extra in catalog.extra ?? [] where extra.isRequired {
+                                            if let first=extra.options.first { selectedExtras[extra.name]=first }
+                                        }
+                                        Task { await browse(addon,catalog) }
+                                    } label: {
+                                        VStack(spacing:3) {
+                                            Text(catalog.name)
+                                            Text(catalog.type.capitalized).font(.caption2).foregroundStyle(.secondary)
+                                        }.padding(.horizontal,5)
+                                    }
+                                    .buttonStyle(.bordered).tint(selectedCatalog?.id == catalog.id ? .cyan : .gray)
+                                }
+                            }
+                        }
+                        if let catalog=selectedCatalog, !(catalog.extra ?? []).isEmpty {
+                            ForEach(catalog.extra ?? [], id:\.name) { extra in
+                                if !extra.options.isEmpty {
+                                    HStack {
+                                        Text(extra.name.capitalized).font(.caption).foregroundStyle(.secondary)
+                                        ScrollView(.horizontal) {
+                                            HStack {
+                                                ForEach(extra.options, id:\.self) { value in
+                                                    Button(value) {
+                                                        selectedExtras[extra.name]=value
+                                                        Task { await browse(addon,catalog) }
+                                                    }
+                                                    .buttonStyle(.bordered)
+                                                    .tint(selectedExtras[extra.name] == value ? .cyan : .gray)
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -304,7 +394,7 @@ struct StremioAddonView: View {
     @MainActor private func browse(_ addon:StremioAddon,_ catalog:StremioCatalog) async {
         busy=true; defer {busy=false}
         selectedCatalog=catalog; selectedMeta=nil; streams=[]; episodes=[]
-        do { entries=try await StremioAddonClient.catalog(addon,catalog); status="Loaded \(entries.count) items from \(catalog.name)." }
+        do { entries=try await StremioAddonClient.catalog(addon,catalog,extraValues:selectedExtras); status="Loaded \(entries.count) items from \(catalog.name)." }
         catch { entries=[]; status=error.localizedDescription }
     }
     @MainActor private func open(_ item:StremioMeta) async {
