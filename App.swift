@@ -256,7 +256,6 @@ struct Home:View {
     @State private var details:Media?
     @State private var editor:Source?
     @State private var add=false
-    @State private var showWatchedNative=false
     @State private var guideItem:Media?
     @State private var removeSource:Source?
     @State private var showExitConfirmation=false
@@ -296,11 +295,6 @@ struct Home:View {
                         if direction == .right { moveSidebarRight() }
                     }
                     Spacer(minLength:0)
-                    Button { showWatchedNative=true } label: {
-                        Label("Watched",systemImage:"play.rectangle.on.rectangle")
-                            .font(.system(size:labelSize,weight:.medium))
-                            .frame(maxWidth:.infinity,alignment:.leading)
-                    }.buttonStyle(CompactFocusStyle())
                     Button { showExitConfirmation=true } label: {
                         Label("Exit",systemImage:"rectangle.portrait.and.arrow.right")
                             .font(.system(size:labelSize,weight:.medium))
@@ -348,7 +342,6 @@ struct Home:View {
         }
         .sheet(item:$editor){s in SourceEditor(library:library,source:s)}
         .sheet(isPresented:$add){SourceEditor(library:library,source:Source(name:"",address:"",type:"M3U URL"))}
-        .sheet(isPresented:$showWatchedNative){WatchedNativeConnectView(library:library,openPlaylists:{openPage(.sources,enter:true)})}
         .alert("Remove source?",isPresented:Binding(get:{removeSource != nil},set:{if !$0 {removeSource=nil}})){Button("Remove",role:.destructive){if let s=removeSource{library.remove(s)};removeSource=nil};Button("Cancel",role:.cancel){removeSource=nil}}
         .alert("Exit Stream Lounge TV?",isPresented:$showExitConfirmation) {
             Button("Stop and return to Dashboard",role:.destructive) {
