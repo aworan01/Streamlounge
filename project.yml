@@ -25,6 +25,7 @@ targets:
     - MovieDetailsView.swift
     - KSPlayerBridge.swift
     - ClearKey.swift
+    - StremioAddons.swift
     - Assets.xcassets
     info:
       path: Info.plist
